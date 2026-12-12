@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CallToCRM — Automated Sales Ops Intelligence</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              600: '#4f46e5',
+              700: '#4338ca',
+              900: '#1e1b4b',
+            }
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen antialiased">
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 min-h-16 py-2.5 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 shrink-0 rounded-lg bg-brand-600 text-white flex items-center justify-center font-bold text-lg shadow-sm">
+          C
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold tracking-tight text-slate-900">CallToCRM</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+              Human-in-the-Loop GTM Agent
+            </span>
+          </div>
+          <p class="text-xs text-slate-500">Post-call follow-through for sales reps: CRM updates, follow-up emails, checklists and deal-risk flags, with human approval. Nothing is ever sent.</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 shrink-0">
+        <button
+          id="reset-btn"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 active:bg-slate-100 transition shadow-sm"
+        >
+          Reset demo data
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <!-- P1 KPI Bar -->
+    <section id="kpi-bar-section" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"></section>
+
+    <!-- Main 2-Column Workspace -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- LEFT COLUMN: Call Notes Processor + Editable Review -->
+      <section class="lg:col-span-5 space-y-5">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900">1. Call Notes Processor</h2>
+              <p class="text-xs text-slate-500">Select a deal and paste raw call notes to extract updates.</p>
+            </div>
+          </div>
+
+          <!-- Deal Selector -->
+          <div class="space-y-1.5">
+            <label for="deal-select" class="block text-xs font-semibold uppercase tracking-wider text-slate-600">
+              Target CRM Deal
+            </label>
+            <select
+              id="deal-select"
+              class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+            ></select>
+          </div>
+
+          <!-- Transcript Input -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="transcript-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-600">
+                Raw Call Transcript / Notes
+              </label>
+              <button
+                id="load-sample-btn"
+                type="button"
+                class="text-xs font-semibold text-brand-600 hover:text-brand-700 hover:underline"
+              >
+                Load Sample Call Transcript
+              </button>
+            </div>
+            <textarea
+              id="transcript-input"
+              rows="7"
+              placeholder="Paste raw sales call transcript or messy call notes (min 20 characters)..."
+              class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+            ></textarea>
+            <div class="flex items-center justify-between text-xs text-slate-400">
+              <span id="char-count">0 characters</span>
+              <span>Sample transcripts available on deals marked ★</span>
+            </div>
+          </div>
+
+          <!-- Analyze Button -->
+          <button
+            id="analyze-btn"
+            type="button"
+            disabled
+            class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 disabled:bg-slate-300 disabled:cursor-not-allowed transition shadow-sm"
+          >
+            <span id="analyze-spinner" class="hidden w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+            <span id="analyze-btn-text">Analyze Call</span>
+          </button>
+
+          <!-- Error / Cached Fallback Banner -->
+          <div id="error-banner" class="hidden rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800 space-y-2">
+            <div class="flex items-start gap-2">
+              <span class="font-bold">Extraction Error:</span>
+              <span id="error-message" class="flex-1 break-words"></span>
+            </div>
+            <div id="cached-fallback-row" class="hidden pt-1 flex items-center justify-between gap-2 border-t border-rose-200">
+              <span class="text-xs text-rose-700">Live Gemini unavailable. You can inspect the demo output for this built-in sample transcript:</span>
+              <button
+                id="use-cached-btn"
+                type="button"
+                class="shrink-0 px-3 py-1.5 rounded-md text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 transition"
+              >
+                Use cached example
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Review Card (Shown after Analysis) -->
+        <div id="review-card" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 class="text-base font-semibold text-slate-900">Review Before Saving</h3>
+              <p id="review-subtitle" class="text-xs text-slate-500">Check only the CRM updates you want applied.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="review-cached-badge" class="hidden px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                CACHED EXAMPLE
+              </span>
+              <span id="review-sentiment-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold"></span>
+            </div>
+          </div>
+
+          <!-- 3-Bullet Summary -->
+          <div class="space-y-1.5">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Call Summary</h4>
+            <div id="review-summary" class="text-sm text-slate-700 bg-slate-50 rounded-lg p-3 whitespace-pre-line border border-slate-100"></div>
+          </div>
+
+          <!-- AI Risk Signal -->
+          <div id="review-risk-box" class="hidden rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+            <span class="font-bold uppercase tracking-wide">Risk Signal Detected: </span>
+            <span id="review-risk-text"></span>
+          </div>
+
+          <!-- Editable CRM Diff Table -->
+          <div class="space-y-2">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Proposed CRM Changes</h4>
+            <div class="overflow-x-auto border border-slate-200 rounded-lg">
+              <table class="min-w-full divide-y divide-slate-200 text-xs">
+                <thead class="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th class="px-2.5 py-2 text-left font-semibold w-10">Apply</th>
+                    <th class="px-2.5 py-2 text-left font-semibold w-28">Field</th>
+                    <th class="px-2.5 py-2 text-left font-semibold">Current</th>
+                    <th class="px-2.5 py-2 text-left font-semibold">Proposed (Editable)</th>
+                  </tr>
+                </thead>
+                <tbody id="diff-table-body" class="divide-y divide-slate-100 bg-white"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Editable Follow-Up Checklist Preview -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Follow-Up Action Checklist</h4>
+              <button
+                id="add-step-btn"
+                type="button"
+                class="text-xs font-semibold text-brand-600 hover:underline"
+              >
+                + Add step
+              </button>
+            </div>
+            <div id="review-steps-list" class="space-y-2"></div>
+          </div>
+
+          <!-- Editable Email Draft -->
+          <div class="space-y-2 pt-2 border-t border-slate-100">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Follow-Up Email Draft</h4>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                  DRAFT — COPY ONLY (NEVER SENT)
+                </span>
+              </div>
+              <button
+                id="review-copy-email-btn"
+                type="button"
+                class="px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition"
+              >
+                Copy Email
+              </button>
+            </div>
+            <input
+              id="review-email-subject"
+              type="text"
+              class="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-600"
+              placeholder="Email Subject"
+            />
+            <textarea
+              id="review-email-body"
+              rows="6"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-brand-600"
+            ></textarea>
+          </div>
+
+          <!-- Approve / Reject Buttons -->
+          <div class="flex items-center gap-3 pt-2">
+            <button
+              id="approve-btn"
+              type="button"
+              class="flex-1 px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed transition shadow-sm"
+            >
+              Approve &amp; Update CRM
+            </button>
+            <button
+              id="reject-btn"
+              type="button"
+              class="px-4 py-2.5 rounded-lg text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 transition"
+            >
+              Reject
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: Follow-Ups Tracker, Risks, CRM Table, Digest -->
+      <section class="lg:col-span-7 space-y-6">
+        <!-- Follow-Ups & Execution Checklists -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900">2. Follow-Ups &amp; Execution Checklists</h2>
+              <p class="text-xs text-slate-500">Check off completed action items. Progress persists without altering last contact date.</p>
+            </div>
+            <span id="followups-summary-badge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+              0/0 Steps Done
+            </span>
+          </div>
+          <div id="followups-list" class="space-y-3"></div>
+        </div>
+
+        <!-- P1 Deals-at-Risk Panel -->
+        <div id="risks-panel-section" class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900">3. Deals-at-Risk Engine</h2>
+              <p class="text-xs text-slate-500">Live signals from contact inactivity, close-date slippage, overdue steps &amp; call objections.</p>
+            </div>
+            <span id="risks-count-badge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-100 text-rose-800">0 Flagged</span>
+          </div>
+          <div id="risks-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </div>
+
+        <!-- Live CRM Deals Table -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900">Live CRM Pipeline</h2>
+              <p class="text-xs text-slate-500">Sorted by deal value. Updates immediately when you approve call changes.</p>
+            </div>
+          </div>
+          <div class="overflow-x-auto border border-slate-200 rounded-lg">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+              <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                  <th class="px-3 py-2.5 text-left font-semibold">Account &amp; Contact</th>
+                  <th class="px-3 py-2.5 text-left font-semibold">Stage</th>
+                  <th class="px-3 py-2.5 text-right font-semibold">Amount</th>
+                  <th class="px-3 py-2.5 text-left font-semibold">Close / Last Contact</th>
+                  <th class="px-3 py-2.5 text-left font-semibold">BANT &amp; Next Steps</th>
+                </tr>
+              </thead>
+              <tbody id="deals-table-body" class="divide-y divide-slate-100 bg-white"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- P2 Weekly Digest Panel -->
+        <div id="digest-panel-section" class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900">4. Weekly Pipeline Digest</h2>
+              <p class="text-xs text-slate-500">Compiles pipeline totals, follow-up progress, and top 3 risks (posts to Slack if configured).</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="slack-status-badge" class="hidden px-2.5 py-1 rounded-full text-[11px] font-semibold border"></span>
+              <button
+                id="generate-digest-btn"
+                type="button"
+                class="px-3.5 py-2 rounded-lg text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 transition shadow-sm"
+              >
+                Generate Weekly Pipeline Digest
+              </button>
+            </div>
+          </div>
+
+          <div id="digest-output-box" class="hidden rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Executive Digest Preview</span>
+              <button
+                id="copy-digest-btn"
+                type="button"
+                class="px-2.5 py-1 rounded text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition"
+              >
+                Copy Digest
+              </button>
+            </div>
+            <pre id="digest-text" class="text-xs text-slate-800 whitespace-pre-wrap font-mono leading-relaxed"></pre>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const STAGES = ['Discovery', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost'];
+    const STAGE_BADGES = {
+      'Discovery': 'bg-slate-100 text-slate-700 border-slate-200',
+      'Proposal': 'bg-blue-50 text-blue-700 border-blue-200',
+      'Negotiation': 'bg-amber-50 text-amber-800 border-amber-200',
+      'Closed Won': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      'Closed Lost': 'bg-rose-50 text-rose-700 border-rose-200',
+    };
+
+    const state = {
+      deals: [],
+      samples: {},
+      followups: [],
+      risks: [],
+      expandedFollowupId: null,
+      pendingReview: null, // { call_log_id, is_cached_example, current_deal, extracted, steps }
+      approvedCallIds: new Set(),
+    };
+
+    const STAGE_WEIGHTS = {
+      'Discovery': 0.20,
+      'Proposal': 0.50,
+      'Negotiation': 0.80,
+      'Closed Won': 1.00,
+      'Closed Lost': 0.00,
+    };
+
+    // --- DOM References ---
+    const dealSelect = document.getElementById('deal-select');
+    const transcriptInput = document.getElementById('transcript-input');
+    const charCount = document.getElementById('char-count');
+    const loadSampleBtn = document.getElementById('load-sample-btn');
+    const analyzeBtn = document.getElementById('analyze-btn');
+    const analyzeSpinner = document.getElementById('analyze-spinner');
+    const analyzeBtnText = document.getElementById('analyze-btn-text');
+    const errorBanner = document.getElementById('error-banner');
+    const errorMessage = document.getElementById('error-message');
+    const cachedFallbackRow = document.getElementById('cached-fallback-row');
+    const useCachedBtn = document.getElementById('use-cached-btn');
+    const resetBtn = document.getElementById('reset-btn');
+
+    const reviewCard = document.getElementById('review-card');
+    const reviewSubtitle = document.getElementById('review-subtitle');
+    const reviewCachedBadge = document.getElementById('review-cached-badge');
+    const reviewSentimentBadge = document.getElementById('review-sentiment-badge');
+    const reviewSummary = document.getElementById('review-summary');
+    const reviewRiskBox = document.getElementById('review-risk-box');
+    const reviewRiskText = document.getElementById('review-risk-text');
+    const diffTableBody = document.getElementById('diff-table-body');
+    const reviewStepsList = document.getElementById('review-steps-list');
+    const addStepBtn = document.getElementById('add-step-btn');
+    const reviewEmailSubject = document.getElementById('review-email-subject');
+    const reviewEmailBody = document.getElementById('review-email-body');
+    const reviewCopyEmailBtn = document.getElementById('review-copy-email-btn');
+    const approveBtn = document.getElementById('approve-btn');
+    const rejectBtn = document.getElementById('reject-btn');
+
+    const followupsList = document.getElementById('followups-list');
+    const followupsSummaryBadge = document.getElementById('followups-summary-badge');
+    const dealsTableBody = document.getElementById('deals-table-body');
+    const kpiBarSection = document.getElementById('kpi-bar-section');
+    const risksList = document.getElementById('risks-list');
+    const risksCountBadge = document.getElementById('risks-count-badge');
+    const generateDigestBtn = document.getElementById('generate-digest-btn');
+    const slackStatusBadge = document.getElementById('slack-status-badge');
+    const digestOutputBox = document.getElementById('digest-output-box');
+    const digestText = document.getElementById('digest-text');
+    const copyDigestBtn = document.getElementById('copy-digest-btn');
+
+    // --- Utilities ---
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function fmtCurrency(val) {
+      const num = Number(val || 0);
+      return '$' + num.toLocaleString('en-US', { maximumFractionDigits: 0 });
+    }
+
+    function showToast(msg, tone = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'bg-slate-900 text-white',
+        success: 'bg-emerald-700 text-white',
+        warning: 'bg-amber-700 text-white',
+        error: 'bg-rose-700 text-white',
+      };
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto px-4 py-2.5 rounded-lg shadow-lg text-xs font-semibold ${colors[tone] || colors.info}`;
+      toast.textContent = msg;
+      container.appendChild(toast);
+      setTimeout(() => toast.remove(), 3200);
+    }
+
+    async function copyText(text, label = 'Email') {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(`${label} copied to clipboard`, 'success');
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        showToast(`${label} copied to clipboard`, 'success');
+      }
+    }
+
+    async function apiFetch(url, options = {}) {
+      const res = await fetch(url, {
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err = new Error(data.detail || `Request failed (${res.status})`);
+        err.status = res.status;
+        err.payload = data;
+        throw err;
+      }
+      return data;
+    }
+
+    // --- Data Loading ---
+    async function refreshAll() {
+      const [dealsRes, samplesRes, followupsRes, risksRes] = await Promise.all([
+        apiFetch('/api/deals'),
+        apiFetch('/api/samples'),
+        apiFetch('/api/followups'),
+        apiFetch('/api/risks'),
+      ]);
+      state.deals = dealsRes.deals || [];
+      state.samples = samplesRes.samples || {};
+      state.followups = followupsRes.followups || [];
+      state.risks = risksRes.risks || [];
+      if (state.expandedFollowupId === null && state.followups.length > 0) {
+        state.expandedFollowupId = state.followups[0].id;
+      }
+      renderKpiBar();
+      renderDealSelect();
+      renderDealsTable();
+      renderFollowups();
+      renderRisksPanel();
+    }
+
+    function renderKpiBar() {
+      let openPipeline = 0;
+      let weightedForecast = 0;
+      let closedWon = 0;
+
+      state.deals.forEach((d) => {
+        if (d.stage === 'Closed Won') {
+          closedWon += Number(d.amount || 0);
+        } else if (d.stage !== 'Closed Lost') {
+          const amt = Number(d.amount || 0);
+          openPipeline += amt;
+          weightedForecast += amt * (STAGE_WEIGHTS[d.stage] || 0);
+        }
+      });
+
+      let totalSteps = 0;
+      let doneSteps = 0;
+      state.followups.forEach((f) => {
+        totalSteps += f.total_count;
+        doneSteps += f.completed_count;
+      });
+
+      const riskCount = state.risks.length;
+
+      const cards = [
+        { label: 'Total Open Pipeline', value: fmtCurrency(openPipeline), sub: 'Active open deals', accent: 'text-slate-900' },
+        { label: 'Weighted Forecast', value: fmtCurrency(weightedForecast), sub: '20% / 50% / 80% stage weight', accent: 'text-brand-700' },
+        { label: 'Closed Won', value: fmtCurrency(closedWon), sub: 'Booked revenue', accent: 'text-emerald-700' },
+        { label: 'Follow-Up Steps', value: `${doneSteps} / ${totalSteps}`, sub: 'Completed / total tasks', accent: 'text-indigo-700' },
+        { label: 'Deals at Risk', value: String(riskCount), sub: riskCount > 0 ? 'Needs immediate action' : 'Pipeline healthy', accent: riskCount > 0 ? 'text-rose-700' : 'text-emerald-700' },
+      ];
+
+      kpiBarSection.innerHTML = cards
+        .map(
+          (c) => `
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm px-4 py-3">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">${esc(c.label)}</div>
+            <div class="mt-1 text-xl font-bold ${c.accent}">${esc(c.value)}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5">${esc(c.sub)}</div>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    function renderRisksPanel() {
+      risksCountBadge.textContent = `${state.risks.length} Flagged`;
+      if (state.risks.length === 0) {
+        risksList.innerHTML = `<p class="col-span-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">No open deals currently flagged at risk.</p>`;
+        return;
+      }
+
+      risksList.innerHTML = state.risks
+        .map((r) => {
+          const isHigh = r.severity === 'HIGH';
+          const boxCls = isHigh
+            ? 'border-rose-200 bg-rose-50/60'
+            : 'border-amber-200 bg-amber-50/60';
+          const badgeCls = isHigh
+            ? 'bg-rose-600 text-white'
+            : 'bg-amber-500 text-white';
+          const reasonsHtml = r.reasons.map((reason) => `<li>• ${esc(reason)}</li>`).join('');
+          return `
+            <div class="rounded-lg border p-3.5 space-y-2 ${boxCls}">
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-semibold text-sm text-slate-900">${esc(r.account_name)}</div>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-semibold text-slate-700">${fmtCurrency(r.amount)}</span>
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold ${badgeCls}">${esc(r.severity)}</span>
+                </div>
+              </div>
+              <ul class="text-xs text-slate-700 space-y-0.5">${reasonsHtml}</ul>
+              <div class="pt-1.5 border-t border-slate-200/70 text-[11px] text-slate-800">
+                <span class="font-semibold">Next Action:</span> ${esc(r.recommended_next_step)}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    // --- Renderers ---
+    function renderDealSelect() {
+      const prev = dealSelect.value;
+      dealSelect.innerHTML = state.deals
+        .map((d) => {
+          const hasSample = Boolean(state.samples[String(d.id)]);
+          const star = hasSample ? ' ★' : '';
+          return `<option value="${d.id}">${esc(d.account_name)} — ${esc(d.stage)} (${fmtCurrency(d.amount)})${star}</option>`;
+        })
+        .join('');
+      if (prev && state.deals.some((d) => String(d.id) === String(prev))) {
+        dealSelect.value = prev;
+      }
+    }
+
+    function renderDealsTable() {
+      dealsTableBody.innerHTML = state.deals
+        .map((d) => {
+          const stageCls = STAGE_BADGES[d.stage] || STAGE_BADGES['Discovery'];
+          const riskPill = d.ai_risk_notes
+            ? `<div class="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200">${esc(d.ai_risk_notes)}</div>`
+            : '';
+          const openSteps = d.open_steps_count > 0
+            ? `<span class="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700">${d.open_steps_count} open steps</span>`
+            : '';
+          return `
+            <tr class="hover:bg-slate-50/70 transition">
+              <td class="px-3 py-2.5 align-top">
+                <div class="font-semibold text-slate-900">${esc(d.account_name)}</div>
+                <div class="text-slate-500">${esc(d.contact_name)}</div>
+                <div class="text-[11px] text-slate-400">${esc(d.contact_email)}</div>
+              </td>
+              <td class="px-3 py-2.5 align-top whitespace-nowrap">
+                <span class="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border ${stageCls}">${esc(d.stage)}</span>
+                ${openSteps}
+              </td>
+              <td class="px-3 py-2.5 align-top text-right font-semibold text-slate-900 whitespace-nowrap">
+                ${fmtCurrency(d.amount)}
+              </td>
+              <td class="px-3 py-2.5 align-top whitespace-nowrap text-slate-600">
+                <div><span class="text-slate-400">Close:</span> ${esc(d.close_date)}</div>
+                <div><span class="text-slate-400">Last:</span> ${esc(d.last_contact_date)}</div>
+              </td>
+              <td class="px-3 py-2.5 align-top text-slate-600 max-w-xs">
+                <div><span class="font-medium text-slate-700">Budget:</span> ${esc(d.budget_confirmed || '—')}</div>
+                <div><span class="font-medium text-slate-700">DM:</span> ${esc(d.decision_maker || '—')}</div>
+                <div><span class="font-medium text-slate-700">Next:</span> ${esc(d.next_steps || '—')}</div>
+                ${riskPill}
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+
+    function renderFollowups() {
+      let totalSteps = 0;
+      let doneSteps = 0;
+      state.followups.forEach((f) => {
+        totalSteps += f.total_count;
+        doneSteps += f.completed_count;
+      });
+      followupsSummaryBadge.textContent = `${doneSteps}/${totalSteps} Steps Done`;
+
+      if (state.followups.length === 0) {
+        followupsList.innerHTML = `<p class="text-xs text-slate-500 py-4 text-center">No approved follow-ups yet. Analyze and approve a call to create one.</p>`;
+        return;
+      }
+
+      followupsList.innerHTML = state.followups
+        .map((f) => {
+          const isExpanded = state.expandedFollowupId === f.id;
+          const pct = f.total_count > 0 ? Math.round((f.completed_count / f.total_count) * 100) : 0;
+          const allDone = f.total_count > 0 && f.completed_count === f.total_count;
+          const badgeCls = allDone
+            ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+            : 'bg-indigo-50 text-indigo-700 border-indigo-200';
+          const cachedTag = f.is_cached_example
+            ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800">Cached example</span>`
+            : '';
+
+          const stepsHtml = f.steps
+            .map((st) => {
+              const checkedAttr = st.is_completed ? 'checked' : '';
+              const strikeCls = st.is_completed ? 'line-through text-slate-400' : 'text-slate-800';
+              const meta = st.is_completed && st.completed_at
+                ? `<span class="text-[10px] text-emerald-700">Done ${esc(st.completed_at.slice(0, 10))}</span>`
+                : st.due_date
+                ? `<span class="text-[10px] text-slate-500">Due ${esc(st.due_date)}</span>`
+                : '';
+              return `
+                <label class="flex items-start gap-2.5 p-2 rounded-lg hover:bg-slate-50 cursor-pointer border border-transparent hover:border-slate-200 transition">
+                  <input
+                    type="checkbox"
+                    data-step-id="${st.id}"
+                    class="step-checkbox mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-600"
+                    ${checkedAttr}
+                  />
+                  <div class="flex-1 min-w-0">
+                    <div class="text-xs font-medium ${strikeCls}">${esc(st.description)}</div>
+                    ${meta}
+                  </div>
+                </label>
+              `;
+            })
+            .join('');
+
+          return `
+            <div class="border border-slate-200 rounded-xl overflow-hidden">
+              <button
+                type="button"
+                data-toggle-followup="${f.id}"
+                class="w-full px-4 py-3 bg-slate-50/70 hover:bg-slate-100/70 flex items-center justify-between gap-3 text-left transition"
+              >
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-sm font-semibold text-slate-900">${esc(f.account_name)}</span>
+                    <span class="text-xs text-slate-500">• ${esc(f.contact_name)}</span>
+                    ${cachedTag}
+                  </div>
+                  <div class="text-xs text-slate-500 truncate mt-0.5">${esc(f.followup_subject)}</div>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                  <div class="w-24 hidden sm:block">
+                    <div class="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                      <div class="h-full bg-brand-600 transition-all" style="width: ${pct}%"></div>
+                    </div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badgeCls}">
+                    ${f.completed_count}/${f.total_count} Done
+                  </span>
+                  <span class="text-slate-400 text-xs">${isExpanded ? '▲' : '▼'}</span>
+                </div>
+              </button>
+
+              ${isExpanded ? `
+                <div class="p-4 bg-white border-t border-slate-200 space-y-4">
+                  <div class="space-y-1">
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Action Checklist</div>
+                    <div class="space-y-1">${stepsHtml}</div>
+                  </div>
+                  <div class="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="text-xs font-semibold text-slate-800">
+                        Subject: ${esc(f.followup_subject)}
+                        <span class="ml-1.5 text-[10px] font-medium text-slate-500">(Copy only — not sent)</span>
+                      </div>
+                      <button
+                        type="button"
+                        data-copy-followup="${f.id}"
+                        class="px-2.5 py-1 rounded text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 transition shrink-0"
+                      >
+                        Copy Email
+                      </button>
+                    </div>
+                    <pre class="text-xs text-slate-700 whitespace-pre-wrap font-sans leading-relaxed">${esc(f.followup_body)}</pre>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    function renderReviewCard() {
+      const rev = state.pendingReview;
+      if (!rev) {
+        reviewCard.classList.add('hidden');
+        return;
+      }
+
+      reviewCard.classList.remove('hidden');
+      const { current_deal, extracted, is_cached_example } = rev;
+      reviewSubtitle.textContent = `Account: ${current_deal.account_name} (${current_deal.contact_name})`;
+
+      if (is_cached_example) {
+        reviewCachedBadge.classList.remove('hidden');
+      } else {
+        reviewCachedBadge.classList.add('hidden');
+      }
+
+      const sentStyles = {
+        positive: 'bg-emerald-100 text-emerald-800',
+        neutral: 'bg-slate-100 text-slate-700',
+        negative: 'bg-rose-100 text-rose-800',
+      };
+      reviewSentimentBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-semibold ${sentStyles[extracted.sentiment] || sentStyles.neutral}`;
+      reviewSentimentBadge.textContent = `Sentiment: ${extracted.sentiment}`;
+
+      reviewSummary.textContent = extracted.summary || '';
+
+      if (extracted.risk_signal) {
+        reviewRiskBox.classList.remove('hidden');
+        reviewRiskText.textContent = extracted.risk_signal;
+      } else {
+        reviewRiskBox.classList.add('hidden');
+      }
+
+      // Build editable CRM diff rows
+      const fields = [
+        { key: 'stage', label: 'Stage', current: current_deal.stage, proposed: extracted.proposed_stage, type: 'stage' },
+        { key: 'amount', label: 'Amount ($)', current: current_deal.amount, proposed: extracted.proposed_amount, type: 'number' },
+        { key: 'close_date', label: 'Close Date', current: current_deal.close_date, proposed: extracted.proposed_close_date, type: 'date' },
+        { key: 'budget_confirmed', label: 'Budget', current: current_deal.budget_confirmed, proposed: extracted.budget_confirmed, type: 'text' },
+        { key: 'decision_maker', label: 'Decision Maker', current: current_deal.decision_maker, proposed: extracted.decision_maker, type: 'text' },
+        { key: 'timeline', label: 'Timeline', current: current_deal.timeline, proposed: extracted.timeline, type: 'text' },
+        { key: 'next_steps', label: 'Next Steps', current: current_deal.next_steps, proposed: extracted.next_steps, type: 'textarea' },
+      ];
+
+      diffTableBody.innerHTML = fields
+        .map((f) => {
+          const hasProposal = f.proposed !== null && f.proposed !== undefined && String(f.proposed).trim() !== '';
+          const valToEdit = hasProposal ? f.proposed : (f.current ?? '');
+          const isDifferent = hasProposal && String(f.proposed) !== String(f.current ?? '');
+          const checkedAttr = isDifferent ? 'checked' : '';
+
+          let inputHtml = '';
+          if (f.type === 'stage') {
+            const opts = STAGES.map(
+              (s) => `<option value="${s}" ${String(valToEdit) === s ? 'selected' : ''}>${s}</option>`
+            ).join('');
+            inputHtml = `<select data-field-input="${f.key}" class="w-full rounded border border-slate-300 px-2 py-1 text-xs bg-white">${opts}</select>`;
+          } else if (f.type === 'textarea') {
+            inputHtml = `<textarea data-field-input="${f.key}" rows="2" class="w-full rounded border border-slate-300 px-2 py-1 text-xs">${esc(valToEdit)}</textarea>`;
+          } else {
+            inputHtml = `<input data-field-input="${f.key}" type="${f.type}" value="${esc(valToEdit)}" class="w-full rounded border border-slate-300 px-2 py-1 text-xs" />`;
+          }
+
+          const currentDisplay = f.key === 'amount' ? fmtCurrency(f.current) : (f.current || '—');
+          return `
+            <tr class="${isDifferent ? 'bg-indigo-50/30' : ''}">
+              <td class="px-2.5 py-2 align-top">
+                <input type="checkbox" data-field-check="${f.key}" class="h-4 w-4 rounded border-slate-300 text-brand-600" ${checkedAttr} />
+              </td>
+              <td class="px-2.5 py-2 align-top font-semibold text-slate-700">${esc(f.label)}</td>
+              <td class="px-2.5 py-2 align-top text-slate-500 max-w-[130px] break-words">${esc(currentDisplay)}</td>
+              <td class="px-2.5 py-2 align-top">${inputHtml}</td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      renderReviewSteps();
+      reviewEmailSubject.value = extracted.followup_subject || '';
+      reviewEmailBody.value = extracted.followup_body || '';
+      approveBtn.disabled = state.approvedCallIds.has(rev.call_log_id);
+      approveBtn.textContent = state.approvedCallIds.has(rev.call_log_id) ? 'Already Approved' : 'Approve & Update CRM';
+    }
+
+    function renderReviewSteps() {
+      const steps = state.pendingReview?.steps || [];
+      reviewStepsList.innerHTML = steps
+        .map(
+          (st, idx) => `
+          <div class="flex items-center gap-2">
+            <input
+              type="text"
+              data-step-desc="${idx}"
+              value="${esc(st.description)}"
+              class="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800"
+              placeholder="Action step description"
+            />
+            <input
+              type="date"
+              data-step-due="${idx}"
+              value="${esc(st.due_date || '')}"
+              class="w-32 rounded-lg border border-slate-300 px-2 py-1.5 text-xs text-slate-700"
+            />
+            <button
+              type="button"
+              data-remove-step="${idx}"
+              class="px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded"
+              title="Remove step"
+            >
+              ✕
+            </button>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    // --- Actions ---
+    function updateAnalyzeButtonState() {
+      const len = transcriptInput.value.trim().length;
+      charCount.textContent = `${len} characters`;
+      analyzeBtn.disabled = len < 20;
+    }
+
+    async function runAnalyze(useCached = false) {
+      const dealId = Number(dealSelect.value);
+      const transcript = transcriptInput.value.trim();
+      if (transcript.length < 20) return;
+
+      errorBanner.classList.add('hidden');
+      cachedFallbackRow.classList.add('hidden');
+      analyzeBtn.disabled = true;
+      analyzeSpinner.classList.remove('hidden');
+      analyzeBtnText.textContent = useCached ? 'Loading cached example...' : 'Analyzing with Gemini...';
+
+      try {
+        const res = await apiFetch('/api/calls/process', {
+          method: 'POST',
+          body: JSON.stringify({ deal_id: dealId, transcript, use_cached: useCached }),
+        });
+        state.pendingReview = {
+          call_log_id: res.call_log_id,
+          is_cached_example: Boolean(res.is_cached_example),
+          current_deal: res.current_deal,
+          extracted: res.extracted,
+          steps: (res.extracted.action_steps || []).map((s) => ({ ...s })),
+        };
+        renderReviewCard();
+        showToast(
+          res.is_cached_example ? 'Loaded cached example for review' : 'Call analyzed — review changes before saving',
+          res.is_cached_example ? 'warning' : 'info'
+        );
+      } catch (err) {
+        errorBanner.classList.remove('hidden');
+        errorMessage.textContent = err.message;
+        if (err.payload && err.payload.can_use_cached_example) {
+          cachedFallbackRow.classList.remove('hidden');
+        }
+      } finally {
+        analyzeSpinner.classList.add('hidden');
+        analyzeBtnText.textContent = 'Analyze Call';
+        updateAnalyzeButtonState();
+      }
+    }
+
+    // --- Event Listeners ---
+    transcriptInput.addEventListener('input', updateAnalyzeButtonState);
+
+    loadSampleBtn.addEventListener('click', () => {
+      let selectedId = String(dealSelect.value);
+      let sample = state.samples[selectedId];
+      if (!sample) {
+        const firstKey = Object.keys(state.samples)[0];
+        if (!firstKey) {
+          showToast('No sample transcripts found', 'error');
+          return;
+        }
+        dealSelect.value = firstKey;
+        sample = state.samples[firstKey];
+        showToast(`Switched to ${sample.account_name} & loaded sample transcript`, 'info');
+      } else {
+        showToast(`Loaded sample transcript for ${sample.account_name}`, 'info');
+      }
+      transcriptInput.value = sample.transcript;
+      errorBanner.classList.add('hidden');
+      updateAnalyzeButtonState();
+    });
+
+    analyzeBtn.addEventListener('click', () => runAnalyze(false));
+    useCachedBtn.addEventListener('click', () => runAnalyze(true));
+
+    addStepBtn.addEventListener('click', () => {
+      if (!state.pendingReview) return;
+      state.pendingReview.steps.push({ description: '', due_date: '' });
+      renderReviewSteps();
+    });
+
+    reviewStepsList.addEventListener('input', (e) => {
+      if (!state.pendingReview) return;
+      const descIdx = e.target.getAttribute('data-step-desc');
+      const dueIdx = e.target.getAttribute('data-step-due');
+      if (descIdx !== null) state.pendingReview.steps[Number(descIdx)].description = e.target.value;
+      if (dueIdx !== null) state.pendingReview.steps[Number(dueIdx)].due_date = e.target.value || null;
+    });
+
+    reviewStepsList.addEventListener('click', (e) => {
+      const removeIdx = e.target.getAttribute('data-remove-step');
+      if (removeIdx !== null && state.pendingReview) {
+        state.pendingReview.steps.splice(Number(removeIdx), 1);
+        renderReviewSteps();
+      }
+    });
+
+    reviewCopyEmailBtn.addEventListener('click', () => {
+      const full = `Subject: ${reviewEmailSubject.value}\n\n${reviewEmailBody.value}`;
+      copyText(full, 'Follow-up email draft');
+    });
+
+    approveBtn.addEventListener('click', async () => {
+      const rev = state.pendingReview;
+      if (!rev || state.approvedCallIds.has(rev.call_log_id)) return;
+
+      const approvedFields = [];
+      const editedValues = {};
+      diffTableBody.querySelectorAll('[data-field-check]').forEach((cb) => {
+        const key = cb.getAttribute('data-field-check');
+        if (cb.checked) {
+          approvedFields.push(key);
+          const input = diffTableBody.querySelector(`[data-field-input="${key}"]`);
+          if (input) editedValues[key] = input.value;
+        }
+      });
+
+      const cleanedSteps = rev.steps
+        .map((s) => ({ description: (s.description || '').trim(), due_date: s.due_date || null }))
+        .filter((s) => s.description.length > 0);
+
+      approveBtn.disabled = true;
+      approveBtn.textContent = 'Saving...';
+
+      try {
+        await apiFetch(`/api/calls/${rev.call_log_id}/approve`, {
+          method: 'POST',
+          body: JSON.stringify({
+            approved_fields: approvedFields,
+            edited_values: editedValues,
+            followup_subject: reviewEmailSubject.value,
+            followup_body: reviewEmailBody.value,
+            action_steps: cleanedSteps,
+          }),
+        });
+        state.approvedCallIds.add(rev.call_log_id);
+        state.expandedFollowupId = rev.call_log_id;
+        state.pendingReview = null;
+        renderReviewCard();
+        await refreshAll();
+        showToast('CRM updated & follow-up checklist published!', 'success');
+      } catch (err) {
+        approveBtn.disabled = false;
+        approveBtn.textContent = 'Approve & Update CRM';
+        showToast(err.message, 'error');
+      }
+    });
+
+    rejectBtn.addEventListener('click', () => {
+      state.pendingReview = null;
+      renderReviewCard();
+      showToast('Proposed changes discarded — CRM unchanged', 'info');
+    });
+
+    followupsList.addEventListener('click', async (e) => {
+      const toggleBtn = e.target.closest('[data-toggle-followup]');
+      if (toggleBtn) {
+        const id = Number(toggleBtn.getAttribute('data-toggle-followup'));
+        state.expandedFollowupId = state.expandedFollowupId === id ? null : id;
+        renderFollowups();
+        return;
+      }
+
+      const copyBtn = e.target.closest('[data-copy-followup]');
+      if (copyBtn) {
+        const id = Number(copyBtn.getAttribute('data-copy-followup'));
+        const item = state.followups.find((f) => f.id === id);
+        if (item) {
+          copyText(`Subject: ${item.followup_subject}\n\n${item.followup_body}`, 'Follow-up email');
+        }
+      }
+    });
+
+    followupsList.addEventListener('change', async (e) => {
+      if (!e.target.classList.contains('step-checkbox')) return;
+      const stepId = Number(e.target.getAttribute('data-step-id'));
+      const isCompleted = e.target.checked;
+      try {
+        await apiFetch(`/api/followups/steps/${stepId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ is_completed: isCompleted }),
+        });
+        await refreshAll();
+      } catch (err) {
+        e.target.checked = !isCompleted;
+        showToast(err.message, 'error');
+      }
+    });
+
+    resetBtn.addEventListener('click', async () => {
+      resetBtn.disabled = true;
+      try {
+        await apiFetch('/api/reset', { method: 'POST' });
+        state.pendingReview = null;
+        state.expandedFollowupId = null;
+        state.approvedCallIds.clear();
+        transcriptInput.value = '';
+        errorBanner.classList.add('hidden');
+        digestOutputBox.classList.add('hidden');
+        slackStatusBadge.classList.add('hidden');
+        updateAnalyzeButtonState();
+        renderReviewCard();
+        await refreshAll();
+        showToast('Demo data reset to initial state', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        resetBtn.disabled = false;
+      }
+    });
+
+    generateDigestBtn.addEventListener('click', async () => {
+      generateDigestBtn.disabled = true;
+      generateDigestBtn.textContent = 'Generating...';
+      try {
+        const res = await apiFetch('/api/digest', { method: 'POST' });
+        digestText.textContent = res.digest;
+        digestOutputBox.classList.remove('hidden');
+
+        slackStatusBadge.classList.remove('hidden');
+        if (res.slack_sent) {
+          slackStatusBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200';
+          slackStatusBadge.textContent = res.slack_status || 'Sent to Slack';
+        } else if (!res.slack_configured) {
+          slackStatusBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-slate-100 text-slate-600 border-slate-200';
+          slackStatusBadge.textContent = 'Slack not configured';
+        } else {
+          slackStatusBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold border bg-amber-50 text-amber-800 border-amber-200';
+          slackStatusBadge.textContent = res.slack_status || 'Slack delivery failed';
+        }
+        showToast('Weekly pipeline digest generated', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        generateDigestBtn.disabled = false;
+        generateDigestBtn.textContent = 'Generate Weekly Pipeline Digest';
+      }
+    });
+
+    copyDigestBtn.addEventListener('click', () => {
+      copyText(digestText.textContent || '', 'Weekly digest');
+    });
+
+    // Boot
+    refreshAll().catch((err) => showToast(err.message, 'error'));
+  </script>
+</body>
+</html>
