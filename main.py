@@ -103,7 +103,10 @@ def health() -> dict[str, str]:
 
 @app.get("/")
 def serve_index() -> FileResponse:
-    return FileResponse(str(STATIC_DIR / "index.html"))
+    return FileResponse(
+        str(STATIC_DIR / "index.html"),
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 @app.get("/api/samples")
