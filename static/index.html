@@ -82,6 +82,55 @@
               id="deal-select"
               class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
             ></select>
+
+            <!-- Inline Add New Deal Form -->
+            <form id="new-deal-form" class="hidden mt-2 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 space-y-2.5">
+              <div class="text-xs font-semibold text-slate-800">Create New Discovery Deal</div>
+              <div class="grid grid-cols-1 gap-2">
+                <input
+                  id="new-deal-company"
+                  type="text"
+                  required
+                  maxlength="120"
+                  placeholder="Company name (e.g. Acme Robotics)"
+                  class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-600"
+                />
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    id="new-deal-contact"
+                    type="text"
+                    required
+                    maxlength="120"
+                    placeholder="Contact name"
+                    class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-600"
+                  />
+                  <input
+                    id="new-deal-email"
+                    type="email"
+                    required
+                    maxlength="254"
+                    placeholder="Contact email"
+                    class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-600"
+                  />
+                </div>
+              </div>
+              <div class="flex items-center gap-2 pt-0.5">
+                <button
+                  id="save-new-deal-btn"
+                  type="submit"
+                  class="px-3 py-1.5 rounded-md text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 transition"
+                >
+                  Create Deal
+                </button>
+                <button
+                  id="cancel-new-deal-btn"
+                  type="button"
+                  class="px-3 py-1.5 rounded-md text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 transition"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
 
           <!-- Transcript Input -->
@@ -354,6 +403,7 @@
       samples: {},
       followups: [],
       risks: [],
+      lastSelectedDealId: null,
       expandedFollowupId: null,
       pendingReview: null, // { call_log_id, is_cached_example, current_deal, extracted, steps }
       approvedCallIds: new Set(),
@@ -369,6 +419,12 @@
 
     // --- DOM References ---
     const dealSelect = document.getElementById('deal-select');
+    const newDealForm = document.getElementById('new-deal-form');
+    const newDealCompany = document.getElementById('new-deal-company');
+    const newDealContact = document.getElementById('new-deal-contact');
+    const newDealEmail = document.getElementById('new-deal-email');
+    const saveNewDealBtn = document.getElementById('save-new-deal-btn');
+    const cancelNewDealBtn = document.getElementById('cancel-new-deal-btn');
     const transcriptInput = document.getElementById('transcript-input');
     const charCount = document.getElementById('char-count');
     const loadSampleBtn = document.getElementById('load-sample-btn');
@@ -420,7 +476,9 @@
     }
 
     function fmtCurrency(val) {
-      const num = Number(val || 0);
+      if (val === null || val === undefined || val === '') return '-';
+      const num = Number(val);
+      if (Number.isNaN(num)) return '-';
       return '$' + num.toLocaleString('en-US', { maximumFractionDigits: 0 });
     }
 
@@ -575,15 +633,21 @@
     // --- Renderers ---
     function renderDealSelect() {
       const prev = dealSelect.value;
-      dealSelect.innerHTML = state.deals
+      const optionsHtml = state.deals
         .map((d) => {
           const hasSample = Boolean(state.samples[String(d.id)]);
           const star = hasSample ? ' ★' : '';
           return `<option value="${d.id}">${esc(d.account_name)} — ${esc(d.stage)} (${fmtCurrency(d.amount)})${star}</option>`;
         })
         .join('');
+      dealSelect.innerHTML = optionsHtml + `<option value="__new__">+ Add new deal...</option>`;
       if (prev && state.deals.some((d) => String(d.id) === String(prev))) {
         dealSelect.value = prev;
+      } else if (state.deals.length > 0 && dealSelect.value !== '__new__') {
+        dealSelect.value = String(state.deals[0].id);
+      }
+      if (dealSelect.value && dealSelect.value !== '__new__') {
+        state.lastSelectedDealId = dealSelect.value;
       }
     }
 
@@ -612,13 +676,13 @@
                 ${fmtCurrency(d.amount)}
               </td>
               <td class="px-3 py-2.5 align-top whitespace-nowrap text-slate-600">
-                <div><span class="text-slate-400">Close:</span> ${esc(d.close_date)}</div>
-                <div><span class="text-slate-400">Last:</span> ${esc(d.last_contact_date)}</div>
+                <div><span class="text-slate-400">Close:</span> ${esc(d.close_date || '-')}</div>
+                <div><span class="text-slate-400">Last:</span> ${esc(d.last_contact_date || '-')}</div>
               </td>
               <td class="px-3 py-2.5 align-top text-slate-600 max-w-xs">
-                <div><span class="font-medium text-slate-700">Budget:</span> ${esc(d.budget_confirmed || '—')}</div>
-                <div><span class="font-medium text-slate-700">DM:</span> ${esc(d.decision_maker || '—')}</div>
-                <div><span class="font-medium text-slate-700">Next:</span> ${esc(d.next_steps || '—')}</div>
+                <div><span class="font-medium text-slate-700">Budget:</span> ${esc(d.budget_confirmed || '-')}</div>
+                <div><span class="font-medium text-slate-700">DM:</span> ${esc(d.decision_maker || '-')}</div>
+                <div><span class="font-medium text-slate-700">Next:</span> ${esc(d.next_steps || '-')}</div>
                 ${riskPill}
               </td>
             </tr>
@@ -801,7 +865,12 @@
             inputHtml = `<input data-field-input="${f.key}" type="${f.type}" value="${esc(valToEdit)}" class="w-full rounded border border-slate-300 px-2 py-1 text-xs" />`;
           }
 
-          const currentDisplay = f.key === 'amount' ? fmtCurrency(f.current) : (f.current || '—');
+          const currentDisplay = f.key === 'amount' ? fmtCurrency(f.current) : (f.current || '-');
+          const rawQuote = extracted.evidence ? extracted.evidence[f.key] : null;
+          const quoteHtml = rawQuote && String(rawQuote).trim()
+            ? `<div class="mt-1 text-[11px] italic text-slate-500">“${esc(rawQuote)}”</div>`
+            : `<div class="mt-1 text-[11px] text-slate-400">no direct quote</div>`;
+
           return `
             <tr class="${isDifferent ? 'bg-indigo-50/30' : ''}">
               <td class="px-2.5 py-2 align-top">
@@ -809,7 +878,10 @@
               </td>
               <td class="px-2.5 py-2 align-top font-semibold text-slate-700">${esc(f.label)}</td>
               <td class="px-2.5 py-2 align-top text-slate-500 max-w-[130px] break-words">${esc(currentDisplay)}</td>
-              <td class="px-2.5 py-2 align-top">${inputHtml}</td>
+              <td class="px-2.5 py-2 align-top">
+                ${inputHtml}
+                ${quoteHtml}
+              </td>
             </tr>
           `;
         })
@@ -858,11 +930,16 @@
     // --- Actions ---
     function updateAnalyzeButtonState() {
       const len = transcriptInput.value.trim().length;
+      const isValidDeal = dealSelect.value && dealSelect.value !== '__new__';
       charCount.textContent = `${len} characters`;
-      analyzeBtn.disabled = len < 20;
+      analyzeBtn.disabled = len < 20 || !isValidDeal;
     }
 
     async function runAnalyze(useCached = false) {
+      if (dealSelect.value === '__new__') {
+        showToast('Please create or select a deal first', 'warning');
+        return;
+      }
       const dealId = Number(dealSelect.value);
       const transcript = transcriptInput.value.trim();
       if (transcript.length < 20) return;
@@ -904,6 +981,71 @@
     }
 
     // --- Event Listeners ---
+    dealSelect.addEventListener('change', () => {
+      if (dealSelect.value === '__new__') {
+        newDealForm.classList.remove('hidden');
+        newDealCompany.focus();
+      } else {
+        state.lastSelectedDealId = dealSelect.value;
+        newDealForm.classList.add('hidden');
+      }
+      updateAnalyzeButtonState();
+    });
+
+    cancelNewDealBtn.addEventListener('click', () => {
+      newDealForm.classList.add('hidden');
+      newDealForm.reset();
+      if (state.lastSelectedDealId && state.deals.some((d) => String(d.id) === String(state.lastSelectedDealId))) {
+        dealSelect.value = state.lastSelectedDealId;
+      } else if (state.deals.length > 0) {
+        dealSelect.value = String(state.deals[0].id);
+      }
+      updateAnalyzeButtonState();
+    });
+
+    newDealForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const accountName = newDealCompany.value.trim();
+      const contactName = newDealContact.value.trim();
+      const contactEmail = newDealEmail.value.trim();
+      if (!accountName || accountName.length > 120) {
+        showToast('Company name is required (max 120 chars)', 'warning');
+        return;
+      }
+      if (!contactName || contactName.length > 120) {
+        showToast('Contact name is required (max 120 chars)', 'warning');
+        return;
+      }
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contactEmail) || contactEmail.length > 254) {
+        showToast('Please enter a valid contact email', 'warning');
+        return;
+      }
+      saveNewDealBtn.disabled = true;
+      saveNewDealBtn.textContent = 'Creating...';
+      try {
+        const res = await apiFetch('/api/deals', {
+          method: 'POST',
+          body: JSON.stringify({
+            account_name: accountName,
+            contact_name: contactName,
+            contact_email: contactEmail,
+          }),
+        });
+        newDealForm.reset();
+        newDealForm.classList.add('hidden');
+        await refreshAll();
+        dealSelect.value = String(res.deal.id);
+        state.lastSelectedDealId = String(res.deal.id);
+        updateAnalyzeButtonState();
+        showToast(`Created Discovery deal for ${res.deal.account_name}`, 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        saveNewDealBtn.disabled = false;
+        saveNewDealBtn.textContent = 'Create Deal';
+      }
+    });
+
     transcriptInput.addEventListener('input', updateAnalyzeButtonState);
 
     loadSampleBtn.addEventListener('click', () => {
@@ -916,6 +1058,8 @@
           return;
         }
         dealSelect.value = firstKey;
+        state.lastSelectedDealId = firstKey;
+        newDealForm.classList.add('hidden');
         sample = state.samples[firstKey];
         showToast(`Switched to ${sample.account_name} & loaded sample transcript`, 'info');
       } else {
@@ -1050,6 +1194,8 @@
         state.pendingReview = null;
         state.expandedFollowupId = null;
         state.approvedCallIds.clear();
+        newDealForm.reset();
+        newDealForm.classList.add('hidden');
         transcriptInput.value = '';
         errorBanner.classList.add('hidden');
         digestOutputBox.classList.add('hidden');

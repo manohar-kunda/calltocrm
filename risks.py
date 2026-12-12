@@ -37,18 +37,19 @@ def evaluate_deal_risk(
     except (TypeError, ValueError):
         pass
 
-    try:
-        close_dt = date.fromisoformat(deal["close_date"])
-        days_to_close = (close_dt - ref).days
-        if days_to_close <= 5 and deal["stage"] != "Negotiation":
-            high = True
-            if days_to_close < 0:
-                reasons.append(f"Close date overdue by {abs(days_to_close)} days while still in {deal['stage']}")
-            else:
-                reasons.append(f"Close date within {days_to_close} days but still in {deal['stage']}")
-            recommendations.append("Confirm procurement timeline or push close date")
-    except (TypeError, ValueError):
-        pass
+    if deal.get("close_date"):
+        try:
+            close_dt = date.fromisoformat(deal["close_date"])
+            days_to_close = (close_dt - ref).days
+            if days_to_close <= 5 and deal["stage"] != "Negotiation":
+                high = True
+                if days_to_close < 0:
+                    reasons.append(f"Close date overdue by {abs(days_to_close)} days while still in {deal['stage']}")
+                else:
+                    reasons.append(f"Close date within {days_to_close} days but still in {deal['stage']}")
+                recommendations.append("Confirm procurement timeline or push close date")
+        except (TypeError, ValueError):
+            pass
 
     if overdue_steps_count > 0:
         reasons.append(f"{overdue_steps_count} overdue follow-up step(s)")
@@ -74,7 +75,7 @@ def evaluate_deal_risk(
 def compute_all_risks(today: date | None = None) -> list[RiskFlag]:
     ref = today or date.today()
     with get_conn() as conn:
-        deals = conn.execute("SELECT * FROM deals ORDER BY amount DESC, id ASC").fetchall()
+        deals = conn.execute("SELECT * FROM deals ORDER BY COALESCE(amount, -1) DESC, id ASC").fetchall()
         overdue_rows = conn.execute(
             """
             SELECT fs.deal_id, COUNT(*) AS cnt
@@ -97,5 +98,5 @@ def compute_all_risks(today: date | None = None) -> list[RiskFlag]:
         if flag is not None:
             flags.append(flag)
 
-    flags.sort(key=lambda r: (0 if r.severity == "HIGH" else 1, -r.amount))
+    flags.sort(key=lambda r: (0 if r.severity == "HIGH" else 1, -(r.amount if r.amount is not None else -1.0)))
     return flags

@@ -37,8 +37,8 @@ def init_db() -> None:
                 contact_name TEXT NOT NULL,
                 contact_email TEXT NOT NULL,
                 stage TEXT NOT NULL,
-                amount REAL NOT NULL,
-                close_date TEXT NOT NULL,
+                amount REAL,
+                close_date TEXT,
                 last_contact_date TEXT NOT NULL,
                 budget_confirmed TEXT,
                 decision_maker TEXT,
@@ -79,6 +79,34 @@ def init_db() -> None:
         cols = [r["name"] for r in conn.execute("PRAGMA table_info(call_logs)").fetchall()]
         if "is_cached_example" not in cols:
             conn.execute("ALTER TABLE call_logs ADD COLUMN is_cached_example INTEGER NOT NULL DEFAULT 0")
+
+        # Migrate older deals table if amount/close_date were NOT NULL
+        deal_cols = {r["name"]: dict(r) for r in conn.execute("PRAGMA table_info(deals)").fetchall()}
+        if deal_cols.get("amount", {}).get("notnull") or deal_cols.get("close_date", {}).get("notnull"):
+            conn.execute("PRAGMA foreign_keys = OFF")
+            conn.executescript(
+                """
+                CREATE TABLE deals_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_name TEXT NOT NULL,
+                    contact_name TEXT NOT NULL,
+                    contact_email TEXT NOT NULL,
+                    stage TEXT NOT NULL,
+                    amount REAL,
+                    close_date TEXT,
+                    last_contact_date TEXT NOT NULL,
+                    budget_confirmed TEXT,
+                    decision_maker TEXT,
+                    timeline TEXT,
+                    next_steps TEXT,
+                    ai_risk_notes TEXT
+                );
+                INSERT INTO deals_new SELECT * FROM deals;
+                DROP TABLE deals;
+                ALTER TABLE deals_new RENAME TO deals;
+                """
+            )
+            conn.execute("PRAGMA foreign_keys = ON")
 
     seed_if_empty()
 

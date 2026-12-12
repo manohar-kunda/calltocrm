@@ -13,6 +13,7 @@ from schemas import (
     STAGES,
     CallExtractionResult,
     ExtractedFollowUpStep,
+    FieldEvidence,
     SimplifiedCallExtractionResult,
 )
 
@@ -85,7 +86,33 @@ def _coerce_to_extraction_result(data: dict[str, Any]) -> CallExtractionResult:
         normalized_steps.append(ExtractedFollowUpStep(description=str(cleaned["next_steps"]).strip()))
 
     cleaned["action_steps"] = [s.model_dump() for s in normalized_steps]
+
+    raw_evidence = cleaned.get("evidence")
+    ev_dict: dict[str, str | None] = {}
+    if isinstance(raw_evidence, dict):
+        for ev_key in FieldEvidence.model_fields:
+            ev_dict[ev_key] = _normalize_optional_str(raw_evidence.get(ev_key))
+    cleaned["evidence"] = ev_dict
+
     return CallExtractionResult.model_validate(cleaned)
+
+
+def _normalize_for_match(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def _verify_evidence_quotes(result: CallExtractionResult, transcript: str) -> CallExtractionResult:
+    """Keep each evidence quote only if it appears verbatim in transcript (case/whitespace-insensitive)."""
+    norm_transcript = _normalize_for_match(transcript)
+    verified: dict[str, str | None] = {}
+    for field_name in FieldEvidence.model_fields:
+        quote = getattr(result.evidence, field_name, None)
+        if quote:
+            norm_quote = _normalize_for_match(quote)
+            verified[field_name] = quote.strip() if norm_quote and norm_quote in norm_transcript else None
+        else:
+            verified[field_name] = None
+    return result.model_copy(update={"evidence": FieldEvidence(**verified)})
 
 
 def _build_prompts(deal: dict[str, Any], transcript: str, today: date) -> tuple[str, str]:
@@ -95,6 +122,7 @@ def _build_prompts(deal: dict[str, Any], transcript: str, today: date) -> tuple[
         "Rules:\n"
         f"- Use only facts in the transcript; never invent names, amounts, or dates; resolve relative dates like 'next Friday' to ISO YYYY-MM-DD using today's date ({today.isoformat()}).\n"
         "- Omit (set to null) any proposed CRM field not mentioned or unchanged in the transcript.\n"
+        "- For every proposed CRM field (stage, amount, close_date, budget_confirmed, decision_maker, timeline, next_steps), set evidence.<field> to a short verbatim quote copied directly from the transcript; set to null if there is no direct quote.\n"
         "- summary must be 3 concise bullet points (separated by newlines).\n"
         "- action_steps must contain 2 to 5 concrete, granular checklist items for the sales rep.\n"
         "- risk_signal should capture competitor mentions, blockers, or senior budget sign-off gates (null if none).\n"
@@ -106,9 +134,9 @@ def _build_prompts(deal: dict[str, Any], transcript: str, today: date) -> tuple[
         f"- Account: {deal['account_name']}\n"
         f"- Contact: {deal['contact_name']} ({deal['contact_email']})\n"
         f"- Stage: {deal['stage']}\n"
-        f"- Amount (USD): {deal['amount']}\n"
-        f"- Close Date: {deal['close_date']}\n"
-        f"- Last Contact Date: {deal['last_contact_date']}\n"
+        f"- Amount (USD): {deal['amount'] if deal.get('amount') is not None else '-'}\n"
+        f"- Close Date: {deal.get('close_date') or '-'}\n"
+        f"- Last Contact Date: {deal.get('last_contact_date') or '-'}\n"
         f"- Budget Confirmed: {deal.get('budget_confirmed') or 'Unknown'}\n"
         f"- Decision Maker: {deal.get('decision_maker') or 'Unknown'}\n"
         f"- Timeline: {deal.get('timeline') or 'Unknown'}\n"
@@ -158,7 +186,8 @@ def _call_gemini_once(
             "budget_confirmed (str|null), decision_maker (str|null), timeline (str|null), "
             "next_steps (str), action_steps ([{description, due_date}]), "
             "sentiment (positive|neutral|negative), risk_signal (str|null), "
-            "followup_subject (str), followup_body (str)."
+            "followup_subject (str), followup_body (str), "
+            "evidence ({stage, amount, close_date, budget_confirmed, decision_maker, timeline, next_steps} with verbatim transcript quotes or null)."
         )
         config = types.GenerateContentConfig(
             system_instruction=system_instruction + schema_hint,
@@ -213,7 +242,8 @@ def extract_call_updates(deal: dict[str, Any], transcript: str, today: date | No
     while attempts_remaining > 0:
         mode = schema_modes[current_mode_idx]
         try:
-            return _call_gemini_once(client, model_name, system_instruction, user_content, mode)
+            extracted = _call_gemini_once(client, model_name, system_instruction, user_content, mode)
+            return _verify_evidence_quotes(extracted, transcript)
         except Exception as exc:
             last_error = exc
             if _is_schema_rejection_error(exc) and current_mode_idx < len(schema_modes) - 1:

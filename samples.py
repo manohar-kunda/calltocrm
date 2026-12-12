@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 from typing import Optional
-from schemas import CallExtractionResult, ExtractedFollowUpStep
+from schemas import CallExtractionResult, ExtractedFollowUpStep, FieldEvidence
 
 
 def _next_weekday(start: date, target_weekday: int, min_days_ahead: int = 1) -> date:
@@ -78,6 +78,15 @@ def get_sample_transcripts(today: Optional[date] = None) -> dict[int, dict]:
                 ],
                 sentiment="positive",
                 risk_signal="Competitor RouteIQ quoted ~$24k; CFO Meera Menon approval required above $25k.",
+                evidence=FieldEvidence(
+                    stage="move out of discovery into a formal proposal",
+                    amount="bump our scope up to 28,000 for the multi-hub rollout",
+                    close_date=f"aim to wrap the deal by {brightwave_close.strftime('%b %d')}",
+                    budget_confirmed="anything over 25k needs sign-off from our CFO Meera Menon",
+                    decision_maker="needs sign-off from our CFO Meera Menon, and she's traveling till Tuesday",
+                    timeline=f"by next Friday ({next_friday.isoformat()})? Also I'm looping in Karan from IT early next week",
+                    next_steps=f"get me a clean proposal with the security questionnaire answers by next Friday ({next_friday.isoformat()})",
+                ),
                 followup_subject="Brightwave Logistics: Auto-Routing Recap, EDI Scope & Next Steps",
                 followup_body=(
                     "Hi Rohit,\n\n"
@@ -122,6 +131,15 @@ def get_sample_transcripts(today: Optional[date] = None) -> dict[int, dict]:
                 ],
                 sentiment="neutral",
                 risk_signal="ClearLedger pitched $42k multi-year bundle; SVP Finance Vikram Rao sign-off required above $45k.",
+                evidence=FieldEvidence(
+                    stage="ready to move straight into final negotiation",
+                    amount="willing to go up to 52,000 if you lock in the 99.95% SLA and waive onboarding",
+                    close_date="close within two weeks",
+                    budget_confirmed="I don't have final signature authority above 45k; our SVP of Finance Vikram Rao has to sign off",
+                    decision_maker="our SVP of Finance Vikram Rao has to sign off on the budget delta",
+                    timeline=f"need your updated proposal and redline responses by Thursday afternoon ({next_thursday.isoformat()})",
+                    next_steps="Next step on your end: send the revised pricing sheet and SLA addendum.",
+                ),
                 followup_subject="FinEdge Payments: Revised Pricing Sheet, 99.95% SLA & Redlines",
                 followup_body=(
                     "Hi Ananya,\n\n"

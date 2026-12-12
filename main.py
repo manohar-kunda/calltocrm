@@ -1,5 +1,9 @@
 import json
 import os
+import re
+import threading
+import time
+from collections import deque
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -18,6 +22,7 @@ from samples import match_sample_transcript
 from schemas import (
     STAGES,
     ApproveCallRequest,
+    CreateDealRequest,
     ProcessCallRequest,
     ToggleStepRequest,
 )
@@ -26,6 +31,37 @@ load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
+
+DEFAULT_RATE_LIMIT_PER_HOUR = 100
+PROCESS_RATE_WINDOW_SECONDS = 3600
+_process_timestamps: deque[float] = deque()
+_process_rate_lock = threading.Lock()
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _get_rate_limit_per_hour() -> int:
+    raw = (os.getenv("RATE_LIMIT_PER_HOUR") or "").strip()
+    if not raw:
+        return DEFAULT_RATE_LIMIT_PER_HOUR
+    try:
+        val = int(raw)
+        return val if val > 0 else DEFAULT_RATE_LIMIT_PER_HOUR
+    except ValueError:
+        return DEFAULT_RATE_LIMIT_PER_HOUR
+
+
+def _check_process_rate_limit() -> int | None:
+    """Record a request if under limit; return the configured limit if exceeded, else None."""
+    limit = _get_rate_limit_per_hour()
+    now = time.monotonic()
+    cutoff = now - PROCESS_RATE_WINDOW_SECONDS
+    with _process_rate_lock:
+        while _process_timestamps and _process_timestamps[0] <= cutoff:
+            _process_timestamps.popleft()
+        if len(_process_timestamps) >= limit:
+            return limit
+        _process_timestamps.append(now)
+    return None
 
 
 @asynccontextmanager
@@ -78,7 +114,7 @@ def list_samples() -> dict[str, Any]:
 @app.get("/api/deals")
 def list_deals() -> dict[str, Any]:
     with get_conn() as conn:
-        rows = conn.execute("SELECT * FROM deals ORDER BY amount DESC, id ASC").fetchall()
+        rows = conn.execute("SELECT * FROM deals ORDER BY COALESCE(amount, -1) DESC, id ASC").fetchall()
         step_counts = {
             r["deal_id"]: r["open_cnt"]
             for r in conn.execute(
@@ -102,6 +138,45 @@ def list_deals() -> dict[str, Any]:
     return {"deals": deals}
 
 
+@app.post("/api/deals", status_code=201)
+def create_deal(payload: CreateDealRequest) -> dict[str, Any]:
+    account_name = re.sub(r"\s+", " ", payload.account_name).strip()
+    contact_name = re.sub(r"\s+", " ", payload.contact_name).strip()
+    contact_email = payload.contact_email.strip()
+
+    if not account_name:
+        raise HTTPException(status_code=400, detail="Company name is required.")
+    if len(account_name) > 120:
+        raise HTTPException(status_code=400, detail="Company name must be 120 characters or fewer.")
+    if not contact_name:
+        raise HTTPException(status_code=400, detail="Contact name is required.")
+    if len(contact_name) > 120:
+        raise HTTPException(status_code=400, detail="Contact name must be 120 characters or fewer.")
+    if not contact_email or len(contact_email) > 254 or not _EMAIL_RE.match(contact_email):
+        raise HTTPException(status_code=400, detail="Please enter a valid contact email address.")
+
+    last_contact_date = date.today().isoformat()
+
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO deals (
+                account_name, contact_name, contact_email, stage, amount,
+                close_date, last_contact_date, budget_confirmed, decision_maker,
+                timeline, next_steps, ai_risk_notes
+            ) VALUES (?, ?, ?, 'Discovery', NULL, NULL, ?, NULL, ?, NULL, NULL, NULL)
+            """,
+            (account_name, contact_name, contact_email, last_contact_date, contact_name),
+        )
+        new_id = cur.lastrowid
+        row = conn.execute("SELECT * FROM deals WHERE id = ?", (new_id,)).fetchone()
+
+    deal = _row_to_deal(row)
+    deal["open_steps_count"] = 0
+    deal["risk_flags"] = []
+    return {"deal": deal}
+
+
 @app.get("/api/risks")
 def list_risks() -> dict[str, Any]:
     return {"risks": [r.model_dump() for r in compute_all_risks()]}
@@ -111,7 +186,7 @@ def list_risks() -> dict[str, Any]:
 def generate_digest() -> dict[str, Any]:
     today_iso = date.today().isoformat()
     with get_conn() as conn:
-        deal_rows = conn.execute("SELECT * FROM deals ORDER BY amount DESC, id ASC").fetchall()
+        deal_rows = conn.execute("SELECT * FROM deals ORDER BY COALESCE(amount, -1) DESC, id ASC").fetchall()
         step_row = conn.execute(
             """
             SELECT
@@ -145,7 +220,7 @@ def generate_digest() -> dict[str, Any]:
     top_risks = compute_all_risks()[:3]
     if top_risks:
         risk_lines = "\n".join(
-            f"• *{r.account_name}* (${r.amount:,.0f}, {r.severity}): {'; '.join(r.reasons)} → _{r.recommended_next_step}_"
+            f"• *{r.account_name}* ({f'${r.amount:,.0f}' if r.amount is not None else '-'}, {r.severity}): {'; '.join(r.reasons)} → _{r.recommended_next_step}_"
             for r in top_risks
         )
     else:
@@ -218,6 +293,16 @@ def process_call(payload: ProcessCallRequest) -> JSONResponse:
         extracted = cached
         is_cached = True
     else:
+        exceeded_limit = _check_process_rate_limit()
+        if exceeded_limit is not None:
+            can_use_cached = match_sample_transcript(payload.deal_id, transcript) is not None
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": f"Rate limit reached: at most {exceeded_limit} call analyses per hour are allowed. Please wait a little while and try again.",
+                    "can_use_cached_example": can_use_cached,
+                },
+            )
         try:
             extracted = extract_call_updates(deal, transcript)
         except GeminiExtractionError as exc:

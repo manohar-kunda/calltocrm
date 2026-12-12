@@ -14,6 +14,16 @@ class ExtractedFollowUpStep(BaseModel):
     )
 
 
+class FieldEvidence(BaseModel):
+    stage: Optional[str] = Field(default=None, description="Short verbatim quote from transcript for proposed_stage; null if none")
+    amount: Optional[str] = Field(default=None, description="Short verbatim quote from transcript for proposed_amount; null if none")
+    close_date: Optional[str] = Field(default=None, description="Short verbatim quote from transcript for proposed_close_date; null if none")
+    budget_confirmed: Optional[str] = Field(default=None, description="Short verbatim quote from transcript for budget_confirmed; null if none")
+    decision_maker: Optional[str] = Field(default=None, description="Short verbatim quote from transcript for decision_maker; null if none")
+    timeline: Optional[str] = Field(default=None, description="Short verbatim quote from transcript for timeline; null if none")
+    next_steps: Optional[str] = Field(default=None, description="Short verbatim quote from transcript for next_steps; null if none")
+
+
 class CallExtractionResult(BaseModel):
     summary: str = Field(description="3 concise bullet points summarizing the call")
     proposed_stage: Optional[StageLiteral] = None
@@ -35,6 +45,10 @@ class CallExtractionResult(BaseModel):
     )
     followup_subject: str
     followup_body: str
+    evidence: FieldEvidence = Field(
+        default_factory=FieldEvidence,
+        description="Short verbatim transcript quote supporting each proposed CRM change; null if no direct quote",
+    )
 
 
 class SimplifiedCallExtractionResult(BaseModel):
@@ -53,6 +67,13 @@ class SimplifiedCallExtractionResult(BaseModel):
     risk_signal: str = ""
     followup_subject: str
     followup_body: str
+    evidence: dict[str, Any] = Field(default_factory=dict)
+
+
+class CreateDealRequest(BaseModel):
+    account_name: str
+    contact_name: str
+    contact_email: str
 
 
 class ProcessCallRequest(BaseModel):
@@ -81,7 +102,7 @@ class ToggleStepRequest(BaseModel):
 class RiskFlag(BaseModel):
     deal_id: int
     account_name: str
-    amount: float
+    amount: Optional[float] = None
     severity: Literal["HIGH", "MEDIUM"]
     reasons: list[str]
     recommended_next_step: str
